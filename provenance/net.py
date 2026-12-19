@@ -176,15 +176,18 @@ def untar(data: bytes, strip: int = 1, notes: list | None = None) -> dict[str, b
 
 
 def _zip_index_size(data: bytes) -> int:
-    """The central directory size the end record declares (zip64 too): zipfile reads that many bytes of entries."""
+    """The largest central directory size the end records declare: zipfile reads that many bytes of entries,
+    and takes the zip64 record's size over the classic one's whenever a zip64 locator is present."""
     i = data.rfind(b"PK\x05\x06", max(0, len(data) - 65557))
     if i < 0:
         return 0                                         # not a zip: zipfile says so
-    size = int.from_bytes(data[i + 12:i + 16], "little")
-    j = data.rfind(b"PK\x06\x06", max(0, i - 4096), i)
-    if size == 0xFFFFFFFF and j >= 0:
-        size = int.from_bytes(data[j + 40:j + 48], "little")
-    return size
+    sizes = [int.from_bytes(data[i + 12:i + 16], "little")]
+    loc = i - 20
+    if loc >= 0 and data[loc:loc + 4] == b"PK\x06\x07":
+        for j in (loc - 56, int.from_bytes(data[loc + 8:loc + 16], "little")):   # where Python versions look for the record
+            if j >= 0 and data[j:j + 4] == b"PK\x06\x06":
+                sizes.append(int.from_bytes(data[j + 40:j + 48], "little"))
+    return max(sizes)
 
 
 def unzip(data: bytes, notes: list | None = None) -> dict[str, bytes]:

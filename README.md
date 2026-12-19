@@ -108,7 +108,7 @@ The run had no critical or high findings and one medium: `prop-types` ships a UM
 python -m unittest discover -s tests -v
 ```
 
-There are 76 tests. They cover the three incidents above, starjacking on npm and on PyPI (and a renamed repository, which is not starjacking), commits read from PEP 740 attestations, 2,000 mutated certificates that must never crash the reader, code injected into a build where the source map does not explain it, a build made from a tampered source, a dependency slipped in at publish time, an obfuscated extra file, a modified file that reads `AWS_SECRET_ACCESS_KEY` and calls home, and the quiet cases: a clean package, comments stripped and a version stamped in, a monorepo, wheel versus `src/` layout, tag fallback, and a signed commit preferred over `gitHead`. [`tests/test_hardening.py`](tests/test_hardening.py) adds hostile input: decompression bombs, archive paths that an installer reads differently, oversized files, the GitHub token across redirects, dripping servers, malformed registry answers, attestations for other bytes, rate limits, quadratic-time text and terminal escape sequences. Everything runs offline against [`tests/fakeworld.py`](tests/fakeworld.py), a local npm, PyPI and GitHub. CI also checks real releases end to end.
+There are 77 tests. They cover the three incidents above, starjacking on npm and on PyPI (and a renamed repository, which is not starjacking), commits read from PEP 740 attestations, 2,000 mutated certificates that must never crash the reader, code injected into a build where the source map does not explain it, a build made from a tampered source, a dependency slipped in at publish time, an obfuscated extra file, a modified file that reads `AWS_SECRET_ACCESS_KEY` and calls home, and the quiet cases: a clean package, comments stripped and a version stamped in, a monorepo, wheel versus `src/` layout, tag fallback, and a signed commit preferred over `gitHead`. [`tests/test_hardening.py`](tests/test_hardening.py) adds hostile input: decompression bombs, archive paths that an installer reads differently, oversized files, the GitHub token across redirects, dripping servers, malformed registry answers, attestations for other bytes, rate limits, quadratic-time text and terminal escape sequences. Everything runs offline against [`tests/fakeworld.py`](tests/fakeworld.py), a local npm, PyPI and GitHub. CI also checks real releases end to end.
 
 ## How sure is it
 
@@ -135,7 +135,7 @@ Each verdict rests on the findings listed under it. A finding names its file, wh
 
   | limit | value |
   |---|---|
-  | one download | 200 MB, 300 s from start to end, however slowly the server sends |
+  | one download | 200 MB; stopped once 300 s have passed, however slowly the server sends (one read waits at most 60 s) |
   | one archive, unpacked | 1 GiB (the largest real repository measured, TypeScript, is 275 MB) |
   | entries in one archive | 500,000 (webpack's repository has 160,000); refusing that many takes about 30 s |
   | a zip's list of entries | 16 MB, checked before it is read |
@@ -153,6 +153,7 @@ Each verdict rests on the findings listed under it. A finding names its file, wh
 - **Signatures are not verified.** It checks that an attestation names the downloaded file, then reads the repository and commit from it. It does not check the Sigstore signature itself; npm and PyPI do that at upload. Use `npm audit signatures` or `pypi-attestations verify` for that.
 - **One file per PyPI release.** The sdist is compared, or a wheel when there is no sdist. Other wheels of the same release are not.
 - **Case-insensitive file systems.** `Index.js` and `index.js` are two files here, but one file on Windows and macOS.
+- **Hostile input inside the limits is bounded, not instant.** Measured worst cases: a 20 MB code file of 740,000 `import` words on one line takes 29 s to scan, and a gzip header with a 100 MB file name 11 s to skip. There is no time limit for a whole package.
 
 ## Layout
 

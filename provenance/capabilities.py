@@ -32,7 +32,7 @@ SENSITIVE = [
     (re.compile(r"Login Data|Network[/\\]Cookies|Local Storage[/\\]leveldb|cookies\.sqlite|logins\.json|key4\.db"), "browser credential stores"),
     (re.compile(r"Exodus[/\\]exodus\.wallet|Electrum[/\\]wallets|wallet\.dat|keystore[/\\]UTC--|"
                 r"nkbihfbeogaeaoehlefnkodbefgpgknn|bfnaelmomeimhlpmgjnjophhpkkoljpa"), "cryptocurrency wallets"),
-    (re.compile(r"/dev/tcp/|nc -e |bash -i >&|powershell(\.exe)? [^\n]{0,500}?-enc", re.I), "a reverse shell"),
+    (re.compile(r"/dev/tcp/|nc -e |bash -i >&|powershell(\.exe)? [^\n]{0,200}?-enc", re.I), "a reverse shell"),
     (re.compile(r"(curl|wget)\s[^\n'\"`]{0,120}\|\s*(ba)?sh"), "a download piped to a shell"),
 ]
 SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE|API_?KEY|ACCESS_KEY|CREDENTIAL|NPM_|AWS_|GITHUB_|GH_|"

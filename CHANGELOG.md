@@ -5,7 +5,7 @@
 ### Security
 - Decompression bombs: a 1 MB .tgz holding a 1 GiB entry peaked at 2 GB (gzip was inflated whole); a 1.1 MB
   wheel unpacked to 1.17 GB. Archives are now streamed, stop at 1 GiB unpacked and 500,000 entries, and a
-  zip whose entry list is over 16 MB is refused before it is read.
+  zip whose entry list is over 16 MB (by its classic or zip64 end record) is refused before it is read.
 - Archive paths are read the way an installer writes them: `package//index.js` was dropped, so a clean first
   copy MATCHED while npm installed the second one. A name written twice is reported; links, devices and
   `..` entries are never read. Nothing is ever written to disk.
@@ -14,12 +14,13 @@
 - GitHub token: urllib carried it along a redirect to any host, and a host that merely started with the API's
   address got it too. It now goes to the exact API origin only, and never along a redirect off it.
 - Only http(s) addresses are fetched (a registry answer could point at `file://`); redirects to other schemes
-  or from https to http are refused; one download is cut off after 300 s however slowly it drips.
+  or from https to http are refused; one download is stopped once 300 s have passed, however slowly it drips
+  (one read waits at most 60 s).
 - Hostile answers (deep JSON, wrong types, control characters in a version or tarball address, a broken
   source map) crashed the whole run with exit 1; each is now "NOT CHECKED" and the other packages are checked.
 - Quadratic time: a 100 KB `.py` of blank lines took 72 s; 8,000 `import`s on one line 18.5 s; 30,000
   `powershell` words 8.6 s; a 200 KB certificate OID 5.2 s; a 200 KB source-map value 3.1 s; 1,000 built
-  files against a 100,000-file repository 14.3 s. Each now takes under 0.3 s.
+  files against a 100,000-file repository 14.3 s. Each now takes under 0.3 s at those sizes.
 - Terminal injection: file names, scripts and evidence lines could carry escape sequences, line breaks and
   bidi overrides (a fake "✔ MATCHES" line). Text output escapes them; JSON was already ASCII-escaped.
 
@@ -40,5 +41,6 @@
 - Sigstore signatures, certificate chains and transparency-log entries are not verified.
 - Only one PyPI file is compared (the sdist, else a wheel); other wheels of the release are not.
 - Case-insensitive file systems: `Index.js` and `index.js` are two files here, one on Windows and macOS.
-- Worst cases: refusing an archive of 500,000 entries takes about 30 s (measured); one archive may hold up to
-  its 1 GiB limit in memory.
+- Worst cases, measured: refusing an archive of 500,000 entries takes 29.6 s; a 20 MB code file of 740,000
+  `import` words on one line takes 29 s to scan; a gzip header with a 100 MB file name takes 11 s to skip.
+  One archive may hold up to its 1 GiB limit in memory. There is no time limit for a whole package.

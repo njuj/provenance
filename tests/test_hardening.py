@@ -8,6 +8,7 @@ import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tarfile
@@ -154,6 +155,17 @@ class Archives(unittest.TestCase):
         with mock.patch.object(net, "MAX_ZIP_INDEX", 100):
             with self.assertRaisesRegex(net.BadArchive, "list of entries"):
                 net.unzip(zip_of_zeros(8, 1))
+
+    def test_a_zip64_record_cannot_understate_the_entry_list(self):
+        data = zip_of_zeros(8, 0)
+        i = data.rfind(b"PK\x05\x06")
+        count, size, offset = struct.unpack("<HII", data[i + 10:i + 20])
+        record = struct.pack("<4sQHHIIQQQQ", b"PK\x06\x06", 44, 45, 45, 0, 0, count, count, size, offset)
+        locator = struct.pack("<4sIQI", b"PK\x06\x07", 0, i, 1)
+        forged = data[:i] + record + locator + data[i:i + 12] + struct.pack("<I", 10) + data[i + 16:]   # classic record says 10 bytes
+        with mock.patch.object(net, "MAX_ZIP_INDEX", 100):
+            with self.assertRaisesRegex(net.BadArchive, "list of entries"):
+                net.unzip(forged)
 
 
 # ── what reaches the verdict from a hostile archive ─────────────────────────

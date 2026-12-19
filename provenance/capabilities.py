@@ -32,21 +32,21 @@ SENSITIVE = [
     (re.compile(r"Login Data|Network[/\\]Cookies|Local Storage[/\\]leveldb|cookies\.sqlite|logins\.json|key4\.db"), "browser credential stores"),
     (re.compile(r"Exodus[/\\]exodus\.wallet|Electrum[/\\]wallets|wallet\.dat|keystore[/\\]UTC--|"
                 r"nkbihfbeogaeaoehlefnkodbefgpgknn|bfnaelmomeimhlpmgjnjophhpkkoljpa"), "cryptocurrency wallets"),
-    (re.compile(r"/dev/tcp/|nc -e |bash -i >&|powershell(\.exe)? .*-enc", re.I), "a reverse shell"),
+    (re.compile(r"/dev/tcp/|nc -e |bash -i >&|powershell(\.exe)? [^\n]{0,500}?-enc", re.I), "a reverse shell"),
     (re.compile(r"(curl|wget)\s[^\n'\"`]{0,120}\|\s*(ba)?sh"), "a download piped to a shell"),
 ]
 SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE|API_?KEY|ACCESS_KEY|CREDENTIAL|NPM_|AWS_|GITHUB_|GH_|"
                         r"PYPI|AZURE|GCP_|GOOGLE_APPLICATION|SLACK|DISCORD|WEBHOOK", re.I)
 
-JS_MODULE = re.compile(r"""(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)|(?:import|export)\s[^;'"\n]*?\sfrom\s*['"]([^'"\n]+)['"]|import\s+['"]([^'"\n]+)['"]""")
-PY_MODULE = re.compile(r"^\s*(?:from\s+([\w.]+)\s+import|import\s+([\w., ]+))", re.M)
+JS_MODULE = re.compile(r"""(?:require|import)\s*\(\s*['"]([^'"\n]+)['"]\s*\)|(?:import|export)\s[^;'"\n]{0,1000}?\sfrom\s*['"]([^'"\n]+)['"]|import\s+['"]([^'"\n]+)['"]""")
+PY_MODULE = re.compile(r"^[ \t]*(?:from[ \t]+([\w.]+)[ \t]+import|import[ \t]+([\w., ]+))", re.M)
 URL = re.compile(r"""\b(?:https?|wss?|ftp)://([a-z0-9.-]+\.[a-z]{2,}|\d{1,3}(?:\.\d{1,3}){3})(?::\d+)?""", re.I)
 IP = re.compile(r"""['"`](\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?::\d+)?['"`/]""")
 JS_ENV = re.compile(r"""process\.env(?:\.([A-Z_][A-Z0-9_]*)|\[\s*['"]([A-Z_][A-Z0-9_]*)['"]\s*\])""")
 PY_ENV = re.compile(r"""(?:os\.environ(?:\.get)?\s*[\[(]\s*|os\.getenv\s*\(\s*)['"]([A-Z_][A-Z0-9_]*)['"]""")
 JS_EVAL = re.compile(r"""\beval\s*\(|\bnew\s+Function\s*\(|\bFunction\s*\(\s*(?!['"]return this['"])[^)]|\._compile\s*\(|\bvm\.run(?:InNewContext|InThisContext|InContext)\s*\(""")
 PY_EVAL = re.compile(r"""\b(?:exec|eval|compile)\s*\(|__import__\s*\(""")
-DECODE = re.compile(r"""Buffer\.from\([^)]{0,200}['"](?:base64|hex)['"]|\batob\s*\(|b64decode|base64\.(?:b64|a85|b32)|bytes\.fromhex|zlib\.decompress|marshal\.loads|codecs\.decode\([^)]*rot""")
+DECODE = re.compile(r"""Buffer\.from\([^)]{0,200}['"](?:base64|hex)['"]|\batob\s*\(|b64decode|base64\.(?:b64|a85|b32)|bytes\.fromhex|zlib\.decompress|marshal\.loads|codecs\.decode\([^)]{0,200}rot""")
 BLOB = re.compile(r"""['"`]([A-Za-z0-9+/=]{400,}|[0-9a-fA-F]{400,})['"`]""")
 OBFUSCATED = re.compile(r"\b_0x[0-9a-f]{4,6}\b")
 JS_EXEC = re.compile(r"""\b(?:execSync|spawnSync|execFileSync|exec|spawn|execFile|fork)\s*\(""")

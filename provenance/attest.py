@@ -2,14 +2,19 @@
 (Fulcio) certificate records for a trusted-publishing build. PyPI publishes these for every file
 uploaded through Trusted Publishing (PEP 740); npm's SLSA provenance names the same facts.
 
-The certificate is read, not verified: provenance takes the registry's word for the attestation
-(PyPI and npm verify it at upload) and uses it to pick the right commit, and to catch a package whose
-signed build came from a different repository than the one it advertises."""
+What provenance checks: the attestation's statement names the very file that was downloaded (its
+subject digest equals the file's sha512 on npm, sha256 on PyPI), and the commit is a full hex commit id.
+What it does not check: the DSSE signature, the certificate's chain to Sigstore's root, the
+transparency-log entry, or which identities may publish. It takes the registry's word for those (PyPI
+and npm verify them at upload) and uses the attestation to pick the right commit, and to catch a
+package whose signed build came from a different repository than the one it advertises."""
 
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import re
 from dataclasses import dataclass
 
 # Fulcio certificate extensions (https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md)
@@ -49,8 +54,11 @@ def _items(b: bytes) -> list[tuple[int, bytes]]:
     return out
 
 
+COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
 def oid(raw: bytes) -> str:
-    if not raw:
+    if not raw or len(raw) > 32:                          # real OIDs are a few bytes; a long one would cost quadratic time
         return ""
     parts, n = [raw[0] // 40, raw[0] % 40], 0
     for byte in raw[1:]:
@@ -88,17 +96,46 @@ def from_certificate(der: bytes, source: str) -> Build:
     from .registry import github_repo
     ext = extensions(der)
     commit = ext.get("commit", "")
-    return Build(github_repo(ext.get("repository")), commit if len(commit) == 40 else None, ext.get("ref"),
+    return Build(github_repo(ext.get("repository")), commit if COMMIT.fullmatch(commit) else None, ext.get("ref"),
                  ext.get("workflow"), source)
 
 
-def pypi_build(doc: dict) -> Build | None:
-    """The build behind a file, from PyPI's integrity API answer (PEP 740 provenance)."""
+def statement(payload_b64) -> dict:
+    """The in-toto statement inside a DSSE envelope (base64 JSON)."""
+    try:
+        st = json.loads(base64.b64decode(payload_b64))
+    except RecursionError:
+        raise ValueError("statement nested too deeply") from None
+    if not isinstance(st, dict):
+        raise ValueError("statement is not an object")
+    return st
+
+
+def names_file(st: dict, data: bytes, algo: str) -> bool:
+    """True when the statement's subject is these very bytes (sha512 on npm, sha256 on PyPI)."""
+    subjects = st.get("subject")
+    if not isinstance(subjects, list):
+        return False
+    want = hashlib.new(algo, data).hexdigest()
+    return any(isinstance(s, dict) and isinstance(s.get("digest"), dict) and s["digest"].get(algo) == want for s in subjects)
+
+
+def pypi_build(doc: dict, data: bytes | None = None) -> Build | None:
+    """The build behind a file, from PyPI's integrity API answer (PEP 740 provenance). With `data`, only
+    an attestation whose statement names those very bytes is used."""
     from .registry import github_repo
-    for bundle in doc.get("attestation_bundles") or []:
-        publisher = bundle.get("publisher") or {}
-        for a in bundle.get("attestations") or []:
+    if not isinstance(doc, dict) or not isinstance(doc.get("attestation_bundles"), list):
+        return None
+    for bundle in doc["attestation_bundles"]:
+        if not isinstance(bundle, dict):
+            continue
+        publisher = bundle.get("publisher") if isinstance(bundle.get("publisher"), dict) else {}
+        bound = data is None
+        for a in bundle.get("attestations") if isinstance(bundle.get("attestations"), list) else []:
             try:
+                if data is not None and not names_file(statement(a["envelope"]["statement"]), data, "sha256"):
+                    continue
+                bound = True
                 der = base64.b64decode(a["verification_material"]["certificate"])
                 b = from_certificate(der, "signed PyPI attestation (Trusted Publishing)")
             except (KeyError, ValueError, TypeError):
@@ -106,11 +143,9 @@ def pypi_build(doc: dict) -> Build | None:
             b.repository = b.repository or github_repo(publisher.get("repository"))
             if b.commit:
                 return b
-        if publisher.get("kind") == "GitHub" and publisher.get("repository"):
-            return Build(github_repo(publisher["repository"]), None, None, publisher.get("workflow"),
+        if bound and publisher.get("kind") == "GitHub" and publisher.get("repository"):
+            workflow = publisher.get("workflow")
+            return Build(github_repo(publisher["repository"]), None, None, workflow if isinstance(workflow, str) else None,
                          "PyPI Trusted Publishing")
     return None
 
-
-def statement(envelope_b64: str) -> dict:
-    return json.loads(base64.b64decode(envelope_b64))

@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
 from dataclasses import dataclass
 
 from . import net
 from .registry import Release
 
-TEXT_LIMIT = 4 << 20
+TEXT_LIMIT = 4 << 20            # files larger than this are compared byte for byte, not scanned or diffed
 
 
 @dataclass
@@ -20,22 +21,27 @@ class Source:
 
 
 def snapshot(repo: str, ref: str) -> dict[str, bytes]:
-    data = net.get(f"{net.CODELOAD}/{repo}/tar.gz/{ref}")
-    return {p: b for p, b in net.untar(data).items() if len(b) <= TEXT_LIMIT}
+    data = net.get(f"{net.CODELOAD}/{repo}/tar.gz/{urllib.parse.quote(ref, safe='/@+')}")
+    return net.untar(data)
+
+
+def _numbers(text: str) -> list[str]:
+    return [n.lstrip("0") or "0" for n in re.findall(r"\d+", text)]   # not int(): a tag can hold 5,000 digits
 
 
 def _with_listed_tags(repo: str, version: str, refs: list[tuple[str, str]]):
-    """The candidate refs, then any tag the repository lists whose version digits match (one API call, only if needed)."""
+    """The candidate refs, then any tag the repository lists whose numbers end with the version's numbers
+    (rel-1-0-0 for 1.0.0, never v11.0.0): one API call, only if needed."""
     yield from refs
-    digits = re.sub(r"\D", "", version)
+    want = _numbers(version)
     try:
         listed = net.get_json(f"{net.GITHUB_API}/repos/{repo}/tags?per_page=100")
     except (net.FetchError, ValueError):
         return
     tried = {r for r, _ in refs}
-    for t in listed if isinstance(listed, list) else []:
-        name = t.get("name", "")
-        if name not in tried and re.sub(r"\D", "", name).endswith(digits) and version.split(".")[0] in name:
+    for t in listed if isinstance(listed, list) and want else []:
+        name = t.get("name") if isinstance(t, dict) else None
+        if isinstance(name, str) and name not in tried and _numbers(name)[-len(want):] == want:
             yield name, "release tag (from the repository's tag list)"
 
 

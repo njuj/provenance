@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import hashlib
 import io
 import json
 import tarfile
@@ -65,13 +66,17 @@ def fulcio_cert(repo: str, commit: str, ref: str, workflow: str = "release.yml")
 
 class World:
     def __init__(self):
-        self.routes: dict[str, tuple[int, bytes]] = {}
+        self.routes: dict[str, tuple] = {}             # path -> (status, body[, extra headers])
+        self.seen: list[tuple[str, str | None]] = []    # (path, Authorization header) of every request
         world = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                status, body = world.routes.get(self.path.split("?")[0] if "/tags" not in self.path else self.path.split("?")[0], (404, b"not found"))
+                world.seen.append((self.path, self.headers.get("Authorization")))
+                status, body, *extra = world.routes.get(self.path.split("?")[0], (404, b"not found"))
                 self.send_response(status)
+                for k, v in (extra[0] if extra else {}).items():
+                    self.send_header(k, v)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -100,6 +105,7 @@ class World:
             git_head: str | None = None, attested_commit: str | None = None, removed: bool = False,
             built_repo: str | None = None):
         tarball = f"{self.url}/{name}/-/{name.split('/')[-1]}-{version}.tgz"
+        data = targz(files, "package")
         meta = {"name": name, "version": version, "dist": {"tarball": tarball}}
         if repo:
             meta["repository"] = {"type": "git", "url": f"git+https://github.com/{repo}.git", **({"directory": directory} if directory else {})}
@@ -107,7 +113,8 @@ class World:
             meta["gitHead"] = git_head
         if attested_commit:
             meta["dist"]["attestations"] = {"url": "x", "provenance": {"predicateType": "https://slsa.dev/provenance/v1"}}
-            statement = {"predicate": {"buildDefinition": {"resolvedDependencies": [
+            statement = {"subject": [{"name": f"pkg:npm/{name}@{version}", "digest": {"sha512": hashlib.sha512(data).hexdigest()}}],
+                         "predicate": {"buildDefinition": {"resolvedDependencies": [
                 {"uri": f"git+https://github.com/{built_repo or repo}@refs/heads/main", "digest": {"gitCommit": attested_commit}}]}}}
             self.routes[f"/-/npm/v1/attestations/{name}@{version}"] = (200, json.dumps({"attestations": [
                 {"predicateType": "https://slsa.dev/provenance/v1",
@@ -115,7 +122,7 @@ class World:
         doc = {"name": name, "dist-tags": {"latest": version}, "versions": {} if removed else {version: meta},
                "time": {version: "2026-01-01T00:00:00Z"}}
         self.routes[f"/{name}"] = (200, json.dumps(doc).encode())
-        self.routes[tarball[len(self.url):]] = (200, targz(files, "package"))
+        self.routes[tarball[len(self.url):]] = (200, data)
 
     def pypi(self, name: str, version: str, files: dict[str, str], *, repo: str = "acme/pylib", sdist: bool = True,
              built: tuple[str, str, str] | None = None):
@@ -128,6 +135,8 @@ class World:
         self.routes[f"/files/{fname}"] = (200, data)
         if built:                                              # PEP 740 provenance from a trusted-publishing build
             cert = base64.b64encode(fulcio_cert(*built)).decode()
+            st = {"subject": [{"name": fname, "digest": {"sha256": hashlib.sha256(data).hexdigest()}}]}
             prov = {"version": 1, "attestation_bundles": [{"publisher": {"kind": "GitHub", "repository": built[0], "workflow": "release.yml"},
-                                                           "attestations": [{"version": 1, "verification_material": {"certificate": cert}}]}]}
+                                                           "attestations": [{"version": 1, "verification_material": {"certificate": cert},
+                                                                             "envelope": {"statement": base64.b64encode(json.dumps(st).encode()).decode()}}]}]}
             self.routes[f"/integrity/{name}/{version}/{fname}/provenance"] = (200, json.dumps(prov).encode())

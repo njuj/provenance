@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import time
 
@@ -17,6 +18,15 @@ VERDICT = {"matches": ("✔ MATCHES", "1;32", "every published file is the file 
            "consistent": ("✔ CONSISTENT", "32", "files that differ are build output, and none of them can do anything its source cannot"),
            "differs": ("✖ DIFFERS", "1;31", "the package contains code its repository does not explain"),
            "unverifiable": ("? UNVERIFIABLE", "33", "no matching source could be found")}
+
+
+# control characters, C1 controls, bidi overrides and invisible characters a package could hide text with
+UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+
+
+def clean(value) -> str:
+    """Text from a package, registry or repository as printable escapes: \\x1b, \\x0a, \\u202e."""
+    return UNSAFE.sub(lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) < 0x100 else f"\\u{ord(m.group()):04x}", str(value))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -45,12 +55,14 @@ def _paint(enabled: bool):
 
 def render(rep: compare.Report, min_sev: str, paint) -> str:
     r = rep.release
-    out = [paint(f" {r.ecosystem}:{r.name}@{r.version}", "1") + paint(f"  {r.artifact}  ·  {len(r.files)} files", "2")]
+    out = [paint(f" {r.ecosystem}:{clean(r.name)}@{clean(r.version)}", "1") + paint(f"  {clean(r.artifact)}  ·  {len(r.files)} files", "2")]
     if rep.source:
         ref = rep.source.ref[:12] if len(rep.source.ref) == 40 else rep.source.ref
-        out.append(paint(f"   source  github.com/{rep.source.repo} @ {ref}  ({rep.source.how})", "2"))
+        out.append(paint(f"   source  github.com/{clean(rep.source.repo)} @ {clean(ref)}  ({clean(rep.source.how)})", "2"))
     if r.workflow:
-        out.append(paint(f"   built   {r.workflow.removeprefix('https://')}", "2"))
+        out.append(paint(f"   built   {clean(r.workflow.removeprefix('https://'))}", "2"))
+    if r.attestation == "matches-file":
+        out.append(paint("   attest  names this exact file; its signature was verified by the registry at upload, not here", "2"))
     label, color, why = VERDICT[rep.verdict]
     serious = {f.kind for f in rep.findings if compare.RANK[f.severity] <= compare.RANK["high"]}
     if serious == {"repository"}:
@@ -61,10 +73,10 @@ def render(rep: compare.Report, min_sev: str, paint) -> str:
                      f"{c['changed']} changed · {c['extra']} only in the package · {c['metadata']} metadata", "2"))
     shown = sorted((f for f in rep.findings if compare.RANK[f.severity] <= compare.RANK[min_sev]), key=lambda f: compare.RANK[f.severity])
     for f in shown[:40]:
-        out.append(f"   {paint(f'{ICON[f.severity]} {f.severity.upper():<8}', COLOR[f.severity])} {f.title}")
-        out.append(paint(f"              └ {f.detail}", "2"))
+        out.append(f"   {paint(f'{ICON[f.severity]} {f.severity.upper():<8}', COLOR[f.severity])} {clean(f.title)}")
+        out.append(paint(f"              └ {clean(f.detail)}", "2"))
         for e in f.evidence[:3] if compare.RANK[f.severity] <= compare.RANK["high"] else []:
-            out.append(paint(f"                + {e[:150]}", "35"))
+            out.append(paint(f"                + {clean(e[:150])}", "35"))
     if len(shown) > 40:
         out.append(paint(f"   … and {len(shown) - 40} more (--json for all)", "2"))
     return "\n".join(out) + "\n"
@@ -86,15 +98,16 @@ def main(argv: list[str] | None = None) -> int:
     for spec in args.packages:
         try:
             rel = registry.fetch(spec)
-        except (registry.NotFound, net.FetchError) as e:
+            src, tried = source.locate(rel, args.repo, args.ref)
+            rep = compare.compare(rel, src, tried)
+        except Exception as e:                       # one hostile answer must not end the run for the others
             failed = True
+            msg = str(e) if isinstance(e, (registry.NotFound, net.FetchError)) else f"malformed answer ({type(e).__name__}: {e})"
             if args.json:
-                reports.append({"spec": spec, "error": str(e)})
+                reports.append({"spec": spec, "error": msg})
             else:
-                print(paint(f" {spec}", "1") + f"\n   {paint('? NOT CHECKED', '33')}  {e}\n")
+                print(paint(f" {clean(spec)}", "1") + f"\n   {paint('? NOT CHECKED', '33')}  {clean(msg)}\n")
             continue
-        src, tried = source.locate(rel, args.repo, args.ref)
-        rep = compare.compare(rel, src, tried)
         checked += 1
         worst = min([worst] + [compare.RANK[f.severity] for f in rep.findings])
         if args.json:

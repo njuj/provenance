@@ -20,18 +20,22 @@ def vlq(segment: str) -> list[int]:
         value += (d & 31) << shift
         if d & 32:
             shift += 5
+            if shift > 60:                               # source map values are 32-bit: a longer run is forged
+                raise ValueError("VLQ value too long")
             continue
         out.append(-(value >> 1) if value & 1 else value >> 1)
         value, shift = 0, 0
+    if shift or not out:
+        raise ValueError("unterminated VLQ value")
     return out
 
 
 def load(raw: bytes) -> dict | None:
     try:
         m = json.loads(raw.decode("utf-8", "replace").lstrip(")]}'\n"))
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
-    if not isinstance(m, dict) or "mappings" not in m:
+    if not isinstance(m, dict) or not isinstance(m.get("mappings"), str):
         return None
     if "sections" in m:                                  # indexed maps: not merged here
         return None
@@ -40,12 +44,13 @@ def load(raw: bytes) -> dict | None:
 
 def sources(m: dict, map_path: str) -> list[tuple[str, str | None]]:
     """[(source path, embedded content or None)]; paths are only hints: they are matched by suffix later."""
-    root = m.get("sourceRoot") or ""
-    contents = m.get("sourcesContent") or []
+    root = m.get("sourceRoot") if isinstance(m.get("sourceRoot"), str) else ""
+    contents = m.get("sourcesContent") if isinstance(m.get("sourcesContent"), list) else []
+    names = m.get("sources") if isinstance(m.get("sources"), list) else []
     base = posixpath.dirname(map_path)
     out = []
-    for i, s in enumerate(m.get("sources") or []):
-        s = (s or "").split("?", 1)[0]
+    for i, s in enumerate(names):
+        s = (s if isinstance(s, str) else "").split("?", 1)[0]
         if "://" in s:                                   # webpack://pkg/./src/a.ts, file:///home/ci/src/a.ts
             s = s.split("://", 1)[1]
             s = s.lstrip("/")
@@ -56,7 +61,8 @@ def sources(m: dict, map_path: str) -> list[tuple[str, str | None]]:
         s = posixpath.normpath(s).lstrip("./")
         while s.startswith("../"):
             s = s[3:]
-        out.append((s, contents[i] if i < len(contents) else None))
+        content = contents[i] if i < len(contents) else None
+        out.append((s, content if isinstance(content, str) else None))
     return out
 
 

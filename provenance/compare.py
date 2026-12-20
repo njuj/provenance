@@ -19,10 +19,10 @@ import posixpath
 import re
 from dataclasses import dataclass, field
 
-from . import sourcemap
+from . import net, sourcemap
 from .capabilities import CODE_EXT, JS_EXT, PY_EXT, STRONG, capabilities, describe, risk, tokens
-from .registry import Release
-from .source import Source
+from .registry import Release, _dict
+from .source import TEXT_LIMIT, Source
 
 SEVERITIES = ["critical", "high", "medium", "low", "info"]
 RANK = {s: i for i, s in enumerate(SEVERITIES)}
@@ -33,6 +33,7 @@ META = re.compile(r"(^|/)(readme|license|licence|copying|notice|changelog|change
                   r"security|code_of_conduct)(\.[\w.]+)?$|(^|/)PKG-INFO$|\.dist-info/|\.egg-info/|(^|/)setup\.cfg$|"
                   r"(^|/)\.npmignore$|(^|/)\.gitignore$", re.I)
 GENERATED_PY = re.compile(r"(^|/)_?[\w-]*version(_info)?\.py$")
+SOURCE_EXT = (".ts", ".tsx", ".mts", ".cts", ".jsx", ".js", ".mjs", ".vue", ".svelte", ".coffee", ".py", ".pyx")
 
 
 @dataclass
@@ -71,6 +72,7 @@ class Report:
                 "repo": self.source.repo if self.source else r.repo,
                 "ref": self.source.ref if self.source else None, "ref_from": self.source.how if self.source else None,
                 "attested": r.attested, "workflow": r.workflow, "claimed_repo": r.claimed,
+                "attestation": r.attestation, "signature_verified": False, "claim_unconfirmed": r.claim_unconfirmed,
                 "verdict": self.verdict, "tried": self.tried,
                 "counts": {k: len(v) for k, v in self.piles.items()},
                 "findings": [f.to_dict() for f in sorted(self.findings, key=lambda f: RANK[f.severity])]}
@@ -95,6 +97,7 @@ class Index:
         self.by_name: dict[str, list[str]] = {}
         for p in files:
             self.by_name.setdefault(posixpath.basename(p), []).append(p)
+        self.stems = {n.split(".", 1)[0] for n in self.by_name if n.endswith(SOURCE_EXT)}
 
     def match(self, path: str) -> str | None:
         if self.directory and f"{self.directory}/{path}" in self.files:
@@ -117,11 +120,7 @@ class Index:
 
     def stem_exists(self, path: str) -> bool:
         """dist/x.js and a src/x.ts somewhere: built output."""
-        stem = posixpath.basename(path).split(".", 1)[0]
-        for name in self.by_name:
-            if name.split(".", 1)[0] == stem and name.endswith((".ts", ".tsx", ".mts", ".cts", ".jsx", ".js", ".mjs", ".vue", ".svelte", ".coffee", ".py", ".pyx")):
-                return True
-        return False
+        return posixpath.basename(path).split(".", 1)[0] in self.stems
 
 
 def _built(path: str, idx: Index) -> bool:
@@ -131,6 +130,10 @@ def _built(path: str, idx: Index) -> bool:
 
 
 def _diff(old: str, new: str) -> tuple[list[str], int, int]:
+    if len(old) + len(new) > TEXT_LIMIT:                 # difflib is too slow here: lines the other side lacks
+        olds, news = set(old.splitlines()), new.splitlines()
+        added = [line for line in news if line not in olds]
+        return added, len(added), len(olds - set(news))
     added, removed = [], 0
     for line in difflib.unified_diff(old.splitlines(), new.splitlines(), lineterm="", n=0):
         if line.startswith("+") and not line.startswith("+++"):
@@ -153,10 +156,29 @@ def _inline_map(text: str) -> dict | None:
 def compare(rel: Release, src: Source | None, tried: list[str]) -> Report:
     rep = Report(rel, src, tried)
     if rel.claimed:
-        rep.findings.append(Finding("high", "repository", "", "Built from a different repository than the one it names",
+        rep.findings.append(Finding("medium" if rel.claim_unconfirmed else "high", "repository", "",
+                                    "Built from a different repository than the one it names",
                                     f"the package points to github.com/{rel.claimed}, but its signed build ran in "
                                     f"github.com/{rel.repo}. The stars, history and reviews it borrows may not be its own "
-                                    f"(starjacking), so it is compared with the repository that actually built it"))
+                                    f"(starjacking), so it is compared with the repository that actually built it"
+                                    + (f". Not confirmed: {rel.claim_unconfirmed}" if rel.claim_unconfirmed else "")))
+    if rel.attestation == "names-another-file":
+        rep.findings.append(Finding("medium", "attestation", "", "The attestation is for a different file",
+                                    f"the registry serves a build attestation for this release, but it does not name the digest of "
+                                    f"{rel.artifact} as downloaded, so it was not used to find the commit"))
+    for path, why in rel.notes:
+        code = path.endswith(CODE_EXT)
+        if why == "too-large":
+            rep.findings.append(Finding("high" if code else "info", "not-checked", path, f"{path}: too large to check",
+                                        f"larger than {net.MAX_FILE >> 20} MB, so it was not compared with the repository"
+                                        + (": the code in it is unexplained" if code else "")))
+        elif why == "duplicate":
+            rep.findings.append(Finding("medium", "archive", path, f"{path} is in the archive more than once",
+                                        "an installer keeps the last copy, and that is the one compared here; "
+                                        "npm and Python build tools never write the same name twice"))
+        else:
+            rep.findings.append(Finding("info", "archive", path, f"{path}: entry points outside the package",
+                                        "installers refuse such entries; it was not compared"))
     if src is None:
         rep.findings.append(Finding("medium", "no-source", "", "No source to compare with",
                                     "the package could not be matched to a repository snapshot: " + ("; ".join(tried[:4]) or "no repository")))
@@ -166,7 +188,7 @@ def compare(rel: Release, src: Source | None, tried: list[str]) -> Report:
     src_caps: set[tuple[str, str]] = set()
     src_tokens: set[str] = set()
     for p, b in src.files.items():
-        if p.endswith(CODE_EXT + (".json", ".md", ".html", ".yml", ".yaml", ".toml", ".cfg")):
+        if len(b) <= TEXT_LIMIT and p.endswith(CODE_EXT + (".json", ".md", ".html", ".yml", ".yaml", ".toml", ".cfg")):
             t = _text(b)
             if t is not None:
                 src_caps |= capabilities(t, p)
@@ -192,6 +214,9 @@ def compare(rel: Release, src: Source | None, tried: list[str]) -> Report:
         twin = idx.match(path)
         if twin is not None and _norm(src.files[twin]) == _norm(data):
             rep.piles["identical"].append(path)
+            continue
+        if rel.ecosystem == "npm" and path == "binding.gyp":
+            _gyp(rep, data, twin)
             continue
         if META.search(path) or path.endswith((".md", ".txt", ".rst")):
             rep.piles["metadata"].append(path)
@@ -350,35 +375,52 @@ def _build_files(files: dict[str, bytes]) -> str:
     return "\n".join(out)
 
 
+def _gyp(rep: Report, data: bytes, twin: str | None) -> None:
+    """binding.gyp: with no install script of its own, npm runs `node-gyp rebuild` on install, and a .gyp
+    file can run commands (`<!(...)`)."""
+    if any(_norm(b) == _norm(data) for p, b in rep.source.files.items() if posixpath.basename(p) == "binding.gyp"):
+        rep.piles["identical"].append("binding.gyp")      # a monorepo's copy that no folder name pointed to
+        return
+    rep.piles["changed" if twin else "extra"].append("binding.gyp")
+    rep.findings.append(Finding("high" if twin else "critical", "install-script", "binding.gyp",
+                                "binding.gyp " + ("changed" if twin else "added") + " at publish time",
+                                "npm builds a package that has binding.gyp with node-gyp on every install, and gyp files can run "
+                                "commands (`<!(...)`); " + ("the repository's copy differs" if twin else "the repository has no such file"),
+                                [line.strip()[:200] for line in (_text(data) or "").splitlines() if "<!" in line][:6]))
+
+
 def _manifest(rep: Report, data: bytes, idx: Index) -> None:
     """The published package.json against the repository's: install scripts and dependencies."""
     try:
         pub = json.loads(data)
-    except ValueError:
-        return
+    except (ValueError, RecursionError):
+        pub = None
     twin = idx.match("package.json")
     try:
-        src = json.loads(rep.source.files[twin]) if twin else {}
-    except ValueError:
+        src = _dict(json.loads(rep.source.files[twin])) if twin else {}
+    except (ValueError, RecursionError):
         src = {}
     rep.piles["identical" if twin and _norm(rep.source.files[twin]) == _norm(data) else "metadata"].append("package.json")
-    ps, ss = pub.get("scripts") or {}, src.get("scripts") or {}
+    if not isinstance(pub, dict):
+        return
+    ps, ss = _dict(pub.get("scripts")), _dict(src.get("scripts"))
     for hook in INSTALL_HOOKS:
         if hook not in ps:
             continue
+        cmd = str(ps[hook])
         if ps[hook] != ss.get(hook):
             rep.findings.append(Finding("critical", "install-script", "package.json", f"`{hook}` script added at publish time",
-                                        f"every `npm install` runs: {ps[hook]}" + (f" (the repository has: {ss[hook]})" if hook in ss else
-                                                                                  " (the repository has no such script)"),
-                                        [ps[hook][:200]]))
+                                        f"every `npm install` runs: {cmd}" + (f" (the repository has: {ss[hook]})" if hook in ss else
+                                                                             " (the repository has no such script)"),
+                                        [cmd[:200]]))
         else:
             rep.findings.append(Finding("info", "install-script", "package.json", f"runs `{hook}` on install",
-                                        f"{ps[hook]} (the same in the repository)"))
+                                        f"{cmd} (the same in the repository)"))
     for key in ("dependencies", "optionalDependencies"):
-        pd, sd = pub.get(key) or {}, src.get(key) or {}
+        pd, sd = _dict(pub.get(key)), _dict(src.get(key))
         if not twin:
             continue
-        added = [d for d in pd if d not in sd and d not in (src.get("devDependencies") or {}) and d not in (src.get("peerDependencies") or {})]
+        added = [d for d in pd if d not in sd and d not in _dict(src.get("devDependencies")) and d not in _dict(src.get("peerDependencies"))]
         if added:
             kind = "optional dependenc" if key == "optionalDependencies" else "dependenc"
             blob = _build_files(rep.source.files)

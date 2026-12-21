@@ -89,7 +89,7 @@ class WithWorld(unittest.TestCase):
         self.w.routes[f"/{name}/-/{name}-1.0.0.tgz"] = (200, tar_of(entries))
 
 
-# ── archives ─────────────────────────────────────────────────────────────────
+# archives
 class Archives(unittest.TestCase):
     def test_a_gzip_bomb_is_refused_without_being_held_in_memory(self):
         bomb = zeros_bomb(48)
@@ -168,7 +168,7 @@ class Archives(unittest.TestCase):
                 net.unzip(forged)
 
 
-# ── what reaches the verdict from a hostile archive ─────────────────────────
+# what reaches the verdict from a hostile archive
 class ArchiveVerdicts(WithWorld):
     def test_a_second_copy_of_a_file_cannot_hide_a_payload(self):
         self.raw_npm("dup", [("package/index.js", LIB.encode(), tarfile.REGTYPE),
@@ -214,7 +214,7 @@ class ArchiveVerdicts(WithWorld):
         self.assertEqual(kinds(check("gy"), "low"), [])
 
 
-# ── the GitHub token and the network ─────────────────────────────────────────
+# the GitHub token and the network
 class Network(WithWorld):
     def setUp(self):
         super().setUp()
@@ -321,7 +321,7 @@ class RateLimits(WithWorld):
         self.assertEqual(check("tagz").source.ref, "rel-1-0-0")
 
 
-# ── attestations ─────────────────────────────────────────────────────────────
+# attestations
 class Attestations(WithWorld):
     PYLIB = {"pylib/__init__.py": "def hello():\n    return 'hi'\n", "PKG-INFO": "Name: pylib\n"}
 
@@ -369,7 +369,7 @@ class Attestations(WithWorld):
             self.assertIsNone(attest.pypi_build(doc, b"data"))
 
 
-# ── parsers that hostile text could make slow ────────────────────────────────
+# parsers that hostile text could make slow
 class Quadratic(unittest.TestCase):
     def fast(self, fn, seconds=2.0):
         started = time.perf_counter()
@@ -407,7 +407,7 @@ class Quadratic(unittest.TestCase):
         self.assertEqual((added, n_add), (["fetch('https://203.0.113.9/')"], 1))
 
 
-# ── hostile answers through the command line ─────────────────────────────────
+# hostile answers through the command line
 class HostileAnswers(WithWorld):
     def run_cli(self, *args):
         env = {**os.environ, "PROVENANCE_NPM": self.w.url, "PROVENANCE_PYPI": self.w.url, "PROVENANCE_CODELOAD": self.w.url,
@@ -435,16 +435,16 @@ class HostileAnswers(WithWorld):
         self.assertEqual(self.run_cli("listdoc").returncode, 2)
 
 
-# ── output ───────────────────────────────────────────────────────────────────
+# output
 class Output(WithWorld):
     def test_text_from_a_package_cannot_drive_the_terminal(self):
-        name = "x\x1b]0;title\x07\x1b[2K\r   \u2714 MATCHES\n\u202eevil.js"
+        name = "x\x1b]0;title\x07\x1b[2K\r   MATCHES\n\u202eevil.js"
         pkg = json.dumps({"name": "inj", "scripts": {"postinstall": "node x.js\x1b[8m hidden\u2066"}})
         self.w.repo("acme/pkg", "v1.0.0", {"index.js": LIB})
         self.w.npm("inj", "1.0.0", {"index.js": LIB, name: "require('child_process').exec(atob('eA=='))\n", "package.json": pkg})
         text = cli.render(check("inj"), "low", lambda s, c: s)
         self.assertNotRegex(text, "[\x00-\x09\x0b-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
-        self.assertNotIn("\n   \u2714 MATCHES", text)
+        self.assertNotIn("\n   MATCHES", text)
         self.assertIn("\\x1b]0;title\\x07", text)
         self.assertIn("\\u202eevil.js", text)
         self.assertIn("\\u2066", text)

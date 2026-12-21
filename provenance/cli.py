@@ -12,12 +12,11 @@ import time
 
 from . import __version__, compare, net, registry, source
 
-ICON = {"critical": "✖", "high": "✖", "medium": "⚠", "low": "•", "info": "·"}
 COLOR = {"critical": "1;31", "high": "31", "medium": "33", "low": "36", "info": "2"}
-VERDICT = {"matches": ("✔ MATCHES", "1;32", "every published file is the file in the repository"),
-           "consistent": ("✔ CONSISTENT", "32", "files that differ are build output, and none of them can do anything its source cannot"),
-           "differs": ("✖ DIFFERS", "1;31", "the package contains code its repository does not explain"),
-           "unverifiable": ("? UNVERIFIABLE", "33", "no matching source could be found")}
+VERDICT = {"matches": ("MATCHES", "1;32", "every published file is the file in the repository"),
+           "consistent": ("CONSISTENT", "32", "files that differ are build output, and none of them can do anything its source cannot"),
+           "differs": ("DIFFERS", "1;31", "the package contains code its repository does not explain"),
+           "unverifiable": ("UNVERIFIABLE", "33", "no matching source could be found")}
 
 
 # control characters, C1 controls, bidi overrides and invisible characters a package could hide text with
@@ -73,10 +72,10 @@ def render(rep: compare.Report, min_sev: str, paint) -> str:
                      f"{c['changed']} changed · {c['extra']} only in the package · {c['metadata']} metadata", "2"))
     shown = sorted((f for f in rep.findings if compare.RANK[f.severity] <= compare.RANK[min_sev]), key=lambda f: compare.RANK[f.severity])
     for f in shown[:40]:
-        out.append(f"   {paint(f'{ICON[f.severity]} {f.severity.upper():<8}', COLOR[f.severity])} {clean(f.title)}")
-        out.append(paint(f"              └ {clean(f.detail)}", "2"))
+        out.append(f"   {paint(f'{f.severity.upper():<8}', COLOR[f.severity])} {clean(f.title)}")
+        out.append(paint(f"            └ {clean(f.detail)}", "2"))
         for e in f.evidence[:3] if compare.RANK[f.severity] <= compare.RANK["high"] else []:
-            out.append(paint(f"                + {clean(e[:150])}", "35"))
+            out.append(paint(f"              + {clean(e[:150])}", "35"))
     if len(shown) > 40:
         out.append(paint(f"   … and {len(shown) - 40} more (--json for all)", "2"))
     return "\n".join(out) + "\n"
@@ -106,7 +105,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.json:
                 reports.append({"spec": spec, "error": msg})
             else:
-                print(paint(f" {clean(spec)}", "1") + f"\n   {paint('? NOT CHECKED', '33')}  {clean(msg)}\n")
+                print(paint(f" {clean(spec)}", "1") + f"\n   {paint('NOT CHECKED', '33')}  {clean(msg)}\n")
             continue
         checked += 1
         worst = min([worst] + [compare.RANK[f.severity] for f in rep.findings])

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+### Output
+- Text output: the symbols before verdicts and severities (check mark, heavy X, warning sign, bullet, `?`)
+  are gone; the word carries the result (`MATCHES`, `DIFFERS`, `NOT CHECKED`, `HIGH`). Detail and evidence
+  lines move two columns left to stay aligned. JSON output is unchanged.
+
 ## 0.3.0
 
 ### Security
@@ -22,7 +29,7 @@
   `powershell` words 8.6 s; a 200 KB certificate OID 5.2 s; a 200 KB source-map value 3.1 s; 1,000 built
   files against a 100,000-file repository 14.3 s. Each now takes under 0.3 s at those sizes.
 - Terminal injection: file names, scripts and evidence lines could carry escape sequences, line breaks and
-  bidi overrides (a fake "✔ MATCHES" line). Text output escapes them; JSON was already ASCII-escaped.
+  bidi overrides (a fake "MATCHES" line). Text output escapes them; JSON was already ASCII-escaped.
 
 ### Detection
 - An attestation is used only if its statement names the downloaded file (sha512 on npm, sha256 on PyPI);

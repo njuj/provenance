@@ -65,7 +65,7 @@ provenance mypkg --repo me/mypkg --ref main   # check your own release before (o
 provenance --json lodash            # for CI and dashboards
 ```
 
-Set `GITHUB_TOKEN` if you check many packages, since tag lookups use GitHub's API. Exit codes: `0` nothing at or above `--fail-on` (default `high`), `1` findings, `2` nothing could be checked or an internal error (its traceback, escaped, on stderr).
+Set `GITHUB_TOKEN` if you check many packages, since tag lookups use GitHub's API. Exit codes: `0` nothing at or above `--fail-on` (default `high`), `1` findings, `2` nothing could be checked, a bad option, or an internal error (its traceback, escaped, on stderr). A package that could not be checked is shown as NOT CHECKED (`error` in the JSON) and the others decide the exit code.
 
 ## How it works
 
@@ -143,7 +143,7 @@ Each verdict rests on the findings listed under it. A finding names its file, wh
   | text scanned or diffed | 4 MB per file. Larger files are compared byte for byte, and their lines by set |
 
   An archive past a limit is "NOT CHECKED" for the package, or "UNVERIFIABLE" for the repository. A malformed answer from a registry or GitHub only stops that package; the others in the run are still checked.
-- **Terminal safety.** Package names, file paths, scripts and evidence lines are printed with control characters, line breaks, bidi overrides and invisible characters escaped (`\x1b`, `\u202e`). JSON output is ASCII-escaped.
+- **Terminal safety.** Package names, file paths, scripts and evidence lines are printed with control characters, line breaks, bidi overrides and invisible characters escaped (`\x1b`, `\u202e`). Escaping goes by Unicode category: every control, format (bidi, zero-width, tag characters), line or paragraph separator, lone surrogate and code point unassigned in the running Python's Unicode; private-use characters are not escaped. JSON output is ASCII-escaped.
 
 ## Known limits
 

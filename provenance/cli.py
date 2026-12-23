@@ -40,8 +40,13 @@ def clean(value) -> str:
     return _CANDIDATE.sub(_escape, str(value))
 
 
+class _Parser(argparse.ArgumentParser):
+    def error(self, message):
+        super().error(clean(message))     # argparse quotes the offending argument (a file name can start with -)
+
+
 def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(prog="provenance", description="Check that a package on npm or PyPI is the code in its repository.")
+    ap = _Parser(prog="provenance", description="Check that a package on npm or PyPI is the code in its repository.")
     ap.add_argument("packages", nargs="+", help="npm:name[@version], pypi:name[==version], or a bare npm name")
     ap.add_argument("--repo", help="compare with this GitHub repository (owner/name) instead of the one the package names")
     ap.add_argument("--ref", help="compare with this commit, tag or branch")

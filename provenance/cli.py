@@ -23,7 +23,7 @@ VERDICT = {"matches": ("MATCHES", "1;32", "every published file is the file in t
 # control characters, C1 controls, bidi overrides and invisible characters a package could hide text with: by Unicode
 # category (Cc, Cf with zero-width and tag characters, Zl, Zp, lone surrogates Cs), not a list
 _CANDIDATE = re.compile("[^\x20-\x7e]")         # printable ASCII is never unsafe: only the rest is looked up
-UNSAFE = frozenset(("Cc", "Cf", "Zl", "Zp", "Cs"))
+UNSAFE = frozenset(("Cc", "Cf", "Zl", "Zp", "Cs", "Cn"))   # Cn: unassigned in this Python's Unicode
 
 
 def _escape(m: re.Match) -> str:

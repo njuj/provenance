@@ -11,6 +11,7 @@ import json
 import sys
 import unicodedata
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -102,6 +103,21 @@ class Packages(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(raw_unsafe(out.getvalue()), [])
         self.assertIn(r"gone\U000e0041\u202e\u2028\xad", out.getvalue())
+
+
+class UnexpectedError(unittest.TestCase):
+    def test_the_traceback_of_an_unexpected_error_is_escaped(self):
+        bad = "".join(raw for raw, _ in HOSTILE)
+        shown = "".join(s for _, s in HOSTILE)
+        err = io.StringIO()
+        with mock.patch("provenance.cli._paint", side_effect=RuntimeError("boom " + bad)), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["left-pad@1.0.0"])                 # fails before any package is fetched
+        err = err.getvalue()
+        self.assertEqual(code, 2)                    # the tool's own error code: 1 means findings
+        self.assertTrue(err.startswith("Traceback (most recent call last):"))
+        self.assertIn("\nRuntimeError: boom " + shown + "\n", err)
+        self.assertEqual(raw_unsafe(err), [])
 
 
 if __name__ == "__main__":

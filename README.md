@@ -65,7 +65,7 @@ provenance mypkg --repo me/mypkg --ref main   # check your own release before (o
 provenance --json lodash            # for CI and dashboards
 ```
 
-Set `GITHUB_TOKEN` if you check many packages, since tag lookups use GitHub's API. Exit codes: `0` nothing at or above `--fail-on` (default `high`), `1` findings, `2` nothing could be checked.
+Set `GITHUB_TOKEN` if you check many packages, since tag lookups use GitHub's API. Exit codes: `0` nothing at or above `--fail-on` (default `high`), `1` findings, `2` nothing could be checked or an internal error (its traceback, escaped, on stderr).
 
 ## How it works
 

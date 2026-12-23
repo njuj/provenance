@@ -9,6 +9,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 
 from . import __version__, compare, net, registry, source
 
@@ -19,13 +20,23 @@ VERDICT = {"matches": ("MATCHES", "1;32", "every published file is the file in t
            "unverifiable": ("UNVERIFIABLE", "33", "no matching source could be found")}
 
 
-# control characters, C1 controls, bidi overrides and invisible characters a package could hide text with
-UNSAFE = re.compile("[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+# control characters, C1 controls, bidi overrides and invisible characters a package could hide text with: by Unicode
+# category (Cc, Cf with zero-width and tag characters, Zl, Zp, lone surrogates Cs), not a list
+_CANDIDATE = re.compile("[^\x20-\x7e]")         # printable ASCII is never unsafe: only the rest is looked up
+UNSAFE = frozenset(("Cc", "Cf", "Zl", "Zp", "Cs"))
+
+
+def _escape(m: re.Match) -> str:
+    c = m.group()
+    if unicodedata.category(c) not in UNSAFE:
+        return c
+    n = ord(c)
+    return f"\\x{n:02x}" if n < 0x100 else f"\\u{n:04x}" if n < 0x10000 else f"\\U{n:08x}"
 
 
 def clean(value) -> str:
-    """Text from a package, registry or repository as printable escapes: \\x1b, \\x0a, \\u202e."""
-    return UNSAFE.sub(lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) < 0x100 else f"\\u{ord(m.group()):04x}", str(value))
+    """Text from a package, registry or repository as printable escapes: \\x1b, \\x0a, \\u202e, \\U000e0041."""
+    return _CANDIDATE.sub(_escape, str(value))
 
 
 def build_parser() -> argparse.ArgumentParser:

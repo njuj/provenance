@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- **Breaking for scripts that read the exit code:** an unexpected error ended with Python's exit code 1, which reads
+  as findings. It now exits `2`, the error code, with the traceback (escaped) on stderr.
+
+### Security
+- Text from a package or its repository (names, file paths, scripts, evidence lines) is escaped for the terminal by
+  Unicode category, not by a list of ranges: every control (Cc), format (Cf: bidi marks, zero-width and tag
+  characters, U+00AD, U+061C), line or paragraph separator (Zl, Zp), lone surrogate (Cs) and code point unassigned
+  in the running Python's Unicode (Cn) is shown as `\xNN`, `\uNNNN` or `\UNNNNNNNN`. Before, among others, tag
+  characters, U+00AD, U+061C, lone surrogates and unassigned code points reached the terminal raw. Private-use
+  characters stay as they are; JSON output is unchanged.
+- An unexpected error (a bug) printed Python's traceback raw, and a traceback can quote the input. Every line of it
+  is now escaped the same way.
+- A usage error repeated the offending argument raw (`unrecognized arguments: ...`), and a file name can start with
+  `-`. The message is now escaped; argparse's wording and exit code 2 are unchanged.
+
+## 0.3.1
+
+### Output
+- Text output: the symbols before verdicts and severities (check mark, heavy X, warning sign, bullet, `?`)
+  are gone; the word carries the result (`MATCHES`, `DIFFERS`, `NOT CHECKED`, `HIGH`). Detail and evidence
+  lines move two columns left to stay aligned. JSON output is unchanged.
+
 ## 0.3.0
 
 ### Security
@@ -22,7 +47,7 @@
   `powershell` words 8.6 s; a 200 KB certificate OID 5.2 s; a 200 KB source-map value 3.1 s; 1,000 built
   files against a 100,000-file repository 14.3 s. Each now takes under 0.3 s at those sizes.
 - Terminal injection: file names, scripts and evidence lines could carry escape sequences, line breaks and
-  bidi overrides (a fake "✔ MATCHES" line). Text output escapes them; JSON was already ASCII-escaped.
+  bidi overrides (a fake "MATCHES" line). Text output escapes them; JSON was already ASCII-escaped.
 
 ### Detection
 - An attestation is used only if its statement names the downloaded file (sha512 on npm, sha256 on PyPI);

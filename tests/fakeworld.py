@@ -97,7 +97,7 @@ class World:
         self.server.shutdown()
         self.server.server_close()
 
-    # ── what a test sets up ────────────────────────────────────────────────
+    # what a test sets up
     def repo(self, repo: str, ref: str, files: dict[str, str]):
         self.routes[f"/{repo}/tar.gz/{ref}"] = (200, targz(files, f"{repo.split('/')[1]}-{ref[:12]}"))
 

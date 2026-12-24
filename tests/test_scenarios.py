@@ -43,7 +43,7 @@ class Scenarios(unittest.TestCase):
         self.w.repo("acme/pkg", SHA, repo_files)
         self.w.npm("padkit", "1.0.0", files, git_head=SHA, **kw)
 
-    # ── the normal cases ─────────────────────────────────────────────────
+    # the normal cases
     def test_a_clean_package_matches(self):
         self.publish({"index.js": LIB, "package.json": json.dumps(PKG, indent=2), "README.md": "# padkit"})
         rep = check("npm:padkit@1.0.0")
@@ -88,7 +88,7 @@ class Scenarios(unittest.TestCase):
         rep = check("lonely")
         self.assertEqual(rep.verdict, "unverifiable")
 
-    # ── attacks ──────────────────────────────────────────────────────────
+    # attacks
     def test_ua_parser_js_style_install_script(self):
         # Oct 2021: hijacked releases added a preinstall that fetched and ran a miner; none of it was in git
         evil = dict(PKG, scripts={"preinstall": "start /B node preinstall.js & node preinstall.js"})
@@ -173,7 +173,7 @@ class Scenarios(unittest.TestCase):
         rep = check("padkit")
         self.assertEqual(kinds(rep), [("critical", "changed")])
 
-    # ── signed builds ────────────────────────────────────────────────────
+    # signed builds
     PYLIB = {"pylib/__init__.py": "def hello():\n    return 'hi'\n", "PKG-INFO": "Name: pylib\nVersion: 2.0.0\n"}
 
     def test_pypi_attestation_names_the_commit(self):
